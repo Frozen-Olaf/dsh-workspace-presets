@@ -4,7 +4,7 @@
 
 <div align="center">
   <a href="https://opensource.org/licenses/MIT"><img alt="License: MIT" src="https://img.shields.io/badge/License-MIT-yellow.svg" /></a>
-  <img alt="Supported DSH versions: 0.1.5, 0.1.7 and 0.2.0" src="https://img.shields.io/badge/DSH-0.1.5%20%7C%200.1.7%20%7C%200.2.0-4d6bfe" />
+  <img alt="Supported DSH versions: 0.1.5, 0.1.7, 0.2 and 0.3" src="https://img.shields.io/badge/DSH-0.1.5%20%7C%200.1.7%20%7C%200.2%20%7C%200.3-4d6bfe" />
   <img alt="Workspace presets" src="https://img.shields.io/badge/-Workspace%20presets-4d6bfe" /> <img alt="Auto apply" src="https://img.shields.io/badge/-Auto%20apply-4d6bfe" /> <img alt="zh%20%2F%20en" src="https://img.shields.io/badge/-zh%20%2F%20en-4d6bfe" />
   <!-- After publishing, add: npm version / npm downloads / GitHub stars badges. -->
 </div>
@@ -32,7 +32,7 @@
 
 **Prerequisites:** a DSH deployment that composes Agent presets (the standard install does), and `pnpm` on your PATH (`dsh plugin` forwards to pnpm).
 
-**Supported DSH versions:** the `0.2.0` line, which is what the npm `dsh web` and DSH Desktop 2.x run today, the `0.1.7` line, which uses the same per-Loader-entry config settings, and the older `0.1.5` line (named settings namespaces). The `0.1.7` and `0.2.0` lines are the same settings generation — every API this plugin calls is identical on both, which is why the peer range declares both. Which settings generation you are on is decided by the `dsh` version, not by web-versus-desktop.
+**Supported DSH versions** include the `0.1.7`, `0.2` and `0.3` lines, which use the same per-Loader-entry config settings, and the older `0.1.5` line, which uses named settings namespaces. The `dsh` version determines the settings generation in both web and desktop.
 
 **From npm** (once published):
 
@@ -145,7 +145,7 @@ then restart the profile. To **disable temporarily** instead, append to the prof
 
 **Where the bindings live.** The two DSH settings generations store a section differently, and the plugin covers both from one source:
 
-| | DSH ≤ 0.1.5 | DSH ≥ 0.1.7 (current: npm `dsh web`, DSH Desktop 2.x) |
+| | DSH ≤ 0.1.5 | DSH ≥ 0.1.7 (per-Loader-entry settings) |
 |---|---|---|
 | Settings model | named namespaces | per-Loader-entry config |
 | Bindings live in | the `workspace-agent-presets:` section of `$DSH_HOME/settings.yaml` | the `workspace-agent-presets` entry's `config` in `$DSH_HOME/profiles/<profile>/cordis.patch.yml` |

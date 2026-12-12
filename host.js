@@ -6,13 +6,15 @@
  * files, writes no directories, and leaves nothing behind but an inert
  * (never-read) section after uninstall.
  *
- * The current DSH line (0.1.7) is the shape this module is written for:
+ * `apply` handles two settings generations:
  *
  *   • DSH ≥ 0.1.7 — settings are per-Loader-entry CONFIG. There is no
  *     `settings.register`: a plugin's exported `Config` schema IS its section,
  *     the section NAME is the Loader entry id, and the section lives in the
  *     profile's `cordis.patch.yml` as that entry's `config`.
  *     (@deepseek-ai/dsh-settings lib/types/index.js, `SettingsForms.describe`.)
+ *     Where `settings.configure` is available, `apply` hides the generated
+ *     settings page because the Web half provides its own.
  *
  *   • DSH ≤ 0.1.5 — settings were NAMESPACES registered by name
  *     (`settings.register(ns, schema, base)`), stored in
@@ -108,11 +110,13 @@ const BindingsSchema = Schema.object({ bindings: bindingsField() })
 export const Config = Schema.object({ bindings: markVolatile(bindingsField()) })
 
 export function apply(ctx) {
-  // DSH ≤ 0.1.5 only. The service is taken lazily so a deployment whose
-  // settings service never appears (or has no `register`, as on ≥ 0.1.7)
-  // leaves this plugin applied instead of parked on an unsatisfied inject.
+  // Inject lazily so the plugin can apply before the settings service appears.
   ctx.inject(['settings'], (settingsCtx) => {
-    if (typeof settingsCtx.settings.register !== 'function') return
-    settingsCtx.settings.register(SETTINGS_NAMESPACE, BindingsSchema, { base: { bindings: [] } })
+    if (typeof settingsCtx.settings.configure === 'function') {
+      settingsCtx.effect(() => settingsCtx.settings.configure({ auto: false }, ctx.fiber))
+    }
+    if (typeof settingsCtx.settings.register === 'function') {
+      settingsCtx.settings.register(SETTINGS_NAMESPACE, BindingsSchema, { base: { bindings: [] } })
+    }
   })
 }

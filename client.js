@@ -268,7 +268,7 @@ window.__ModuleLoader__.load({
      * name, while a declared one names itself. Requiring the id as well keeps
      * the label off an undeclared row that merely lacks a name.
      */
-    const BUILT_IN_PRESETS = new Set(['standard', 'ptc', 'minimal', 'cordis'])
+    const BUILT_IN_PRESETS = new Set(['standard', 'chat', 'ptc', 'minimal', 'cordis'])
 
     /** Whether one roster row is a preset the deployment composes itself. */
     function isBuiltInPreset(preset) {
