@@ -5,30 +5,16 @@
  * ship in: window.__ModuleLoader__.load with a factory). No build step, no
  * bundler, no JSX — React comes from the shared module graph.
  *
- * Two additive UI seats:
- *   1. settings.section "Workspace presets" — one row per workspace with a
- *      preset picker, backed by the official RPCs agentPresets.list /
- *      settings.describe / settings.update / settings.replace.
- *   2. shell.overlay reconciler — invisible, watches the session/workspace
- *      list stores and applies bindings to blank sessions through the same
- *      official RPC the shipped hero-screen chip uses
- *      (agentPresets.select). It never touches started sessions, subagent
- *      sessions, or sessions whose preset was chosen explicitly.
+ * One UI seat: settings.section "Workspace presets", one row per workspace
+ * with a preset picker, backed by the Remotes agentPresets.list and
+ * settings.describe / update / replace. The Web half only edits bindings; the
+ * Host half applies them when a session is created (host.js).
  *
- * Remote wire contract (unchanged across the generations this plugin
- * supports): every call goes through `ctx.remote` with positional arguments
- * and answers with the RemoteResult branch (`{ok:true, value}` /
- * `{ok:false, error}`) — the older `ctx.connection.api` object envelope
- * (`{result: {ok, value}}`, arguments as one object) is gone. A session's
- * preset rides the `agentPreset` session projection instead of a field on the
- * session list summary.
+ * Every call goes through `ctx.remote` with positional arguments and answers
+ * with the RemoteResult branch (`{ok:true, value}` / `{ok:false, error}`).
  *
- * The Host section is named `workspace-agent-presets`. On the current line
- * (0.1.7) the Loader entry id IS the settings name, so the entry mounted by
- * the bundle patch is what makes that name answer; DSH <= 0.1.5 registered the
- * same name explicitly from host.js. `describe()` is asked for each candidate
- * name and whichever one answers is the one every read and write uses, so a
- * profile that mounted the row under a different id also keeps working.
+ * The section is named `workspace-agent-presets`: the settings name is the
+ * Loader entry id, which the bundle patch mounts under that id.
  *
  * Visuals follow the shipped settings UI: the panel shell paints no section
  * title, so the section renders its own <h2> heading and intro; rows are
@@ -44,17 +30,6 @@ window.__ModuleLoader__.load({
     const { createElement, useEffect, useState } = React
 
     const SETTINGS_NS = 'workspace-agent-presets'
-    /**
-     * Names the bindings section may answer under, most likely first.
-     *
-     * On the current line (0.1.7) the settings name is the Loader entry id, and
-     * the bundle patch mounts this plugin's row as `workspace-agent-presets`
-     * (`cordis.patch.yml`), so SETTINGS_NS answers. The other two cover mounts
-     * this plugin does not control: a hand-edited row naming the package
-     * instead, and the shorter pre-0.1.7 id. Only a name `describe()` actually
-     * returns is ever read or written.
-     */
-    const SETTINGS_NS_CANDIDATES = [SETTINGS_NS, 'dsh-workspace-presets', 'workspace-presets']
     const LOCALE_NS = 'workspacePresets'
     // Style-tag identity: the client module system claims <style> tags a
     // factory injected by their data-plugin/data-plugin-css marks, so tag ours.
@@ -65,16 +40,10 @@ window.__ModuleLoader__.load({
     // few times before the page settles on the error state.
     const META_RETRY_LIMIT = 3
     const META_RETRY_DELAY_MS = 2000
-    // A session's own preset projection cannot tell "still on the deployment
-    // default" from "the user explicitly chose the deployment default": both
-    // read as the default id, so the reconciler must not re-bind the second
-    // case. Committed selections outside the binding set are remembered here,
-    // across reloads, because a reload re-reads only the projection.
-    const USER_CHOSEN_KEY = 'dsh-workspace-presets/user-chosen'
 
     const en = {
       nav: 'Workspace presets',
-      description: 'Bind an Agent preset to a workspace and every new session started there boots with it. Only blank sessions are switched; a preset you pick manually always wins.',
+      description: 'Bind an Agent preset to a workspace and every new session started there boots with it. A preset you pick for a session always wins.',
       followDefault: 'Follow global default ({preset})',
       builtInPreset: 'built-in',
       brokenPreset: 'broken',
@@ -87,13 +56,12 @@ window.__ModuleLoader__.load({
       rosterEmpty: 'This deployment composes no agent presets.',
       saveError: 'Could not save: {error}',
       loadError: 'Could not load: {error}',
-      toastApplied: 'Workspace preset applied: {preset} ({workspace})',
       none: 'none',
     }
 
     const zh = {
       nav: '工作区预设',
-      description: '为工作区绑定 Agent 预设后,该工作区内新建的会话会自动以该预设启动。仅作用于尚未开始的空白会话;手动选择的预设始终优先。',
+      description: '为工作区绑定 Agent 预设后,该工作区内新建的会话会以该预设启动。为会话手动选择的预设始终优先。',
       followDefault: '跟随全局默认({preset})',
       builtInPreset: '内置',
       brokenPreset: '已损坏',
@@ -106,7 +74,6 @@ window.__ModuleLoader__.load({
       rosterEmpty: '此部署未配置任何 Agent 预设。',
       saveError: '保存失败:{error}',
       loadError: '读取失败:{error}',
-      toastApplied: '已套用工作区预设:{preset}({workspace})',
       none: '无',
     }
 
@@ -171,11 +138,8 @@ window.__ModuleLoader__.load({
       error: null,
       writable: true,
       revision: undefined,
-      // The section name describe() actually answered with; writes target it.
-      namespace: undefined,
       bindings: [],
       presets: [],
-      defaultPresetId: undefined,
     }
 
     /**
@@ -196,7 +160,6 @@ window.__ModuleLoader__.load({
       button: 'wpres-button',
       notice: 'wpres-notice',
       error: 'wpres-error',
-      toast: 'wpres-toast',
     }
 
     const stylesheet = `
@@ -218,7 +181,6 @@ window.__ModuleLoader__.load({
 .wpres-button:disabled{opacity:.5;cursor:default}
 .wpres-notice{color:var(--dsw-alias-state-success-primary);font-size:13px}
 .wpres-error{color:var(--dsw-alias-state-error-primary);font-size:13px}
-.wpres-toast{position:fixed;right:20px;bottom:20px;z-index:10000;max-width:70vw;padding:10px 14px;border-radius:12px;border:1px solid var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-overlay);color:var(--dsw-alias-label-primary);font-size:13px;box-shadow:var(--dsw-shadow-lv3,0 6px 24px rgba(0,0,0,.35));pointer-events:none}
 `
 
     function chevronElement() {
@@ -253,12 +215,6 @@ window.__ModuleLoader__.load({
       )
     }
 
-    /** Read one session's own Agent preset off the `agentPreset` projection. */
-    function presetOf(session) {
-      const value = session && session.projectionValues ? session.projectionValues.agentPreset : undefined
-      return typeof value === 'string' ? value : undefined
-    }
-
     /**
      * Ids of the presets a deployment composes itself.
      *
@@ -275,25 +231,6 @@ window.__ModuleLoader__.load({
       return preset.name === undefined && BUILT_IN_PRESETS.has(preset.id)
     }
 
-    /** Sessions whose preset the user picked explicitly, carried over from a previous page. */
-    function loadUserChosen() {
-      try {
-        const parsed = JSON.parse(window.localStorage.getItem(USER_CHOSEN_KEY) ?? '[]')
-        return new Set(Array.isArray(parsed) ? parsed.filter(id => typeof id === 'string') : [])
-      } catch {
-        return new Set()
-      }
-    }
-
-    /** Persist the explicit-pick set; unavailable storage must not break the page. */
-    function saveUserChosen(userChosen) {
-      try {
-        window.localStorage.setItem(USER_CHOSEN_KEY, JSON.stringify([...userChosen]))
-      } catch {
-        // Private mode or a blocked origin: the marker still holds for this page.
-      }
-    }
-
     function defineClient(ctx) {
       ctx.effect(() => ctx.locale.register(LOCALE_NS, { zh, en }), 'dsh-workspace-presets: locale dictionaries')
       const t = ctx.locale.bind(LOCALE_NS)
@@ -306,8 +243,6 @@ window.__ModuleLoader__.load({
       ctx.effect(() => () => { styleEl.remove() }, 'dsh-workspace-presets: scoped stylesheet')
 
       const meta = createStore(META_INITIAL)
-      const userChosen = loadUserChosen()
-      const inFlight = new Set()
       let metaFailures = 0
       let metaRetry = null
 
@@ -332,7 +267,6 @@ window.__ModuleLoader__.load({
               status: 'ready',
               error: null,
               presets: [],
-              defaultPresetId: undefined,
             })
             return
           }
@@ -343,23 +277,10 @@ window.__ModuleLoader__.load({
         }
         metaFailures = 0
         const presets = Array.isArray(roster.value.presets) ? roster.value.presets : []
-        const defaultPreset = presets.find((preset) => preset.isDefault === true)
         const views = Array.isArray(described.value.namespaces) ? described.value.namespaces : []
-        let namespace
-        for (const candidate of SETTINGS_NS_CANDIDATES) {
-          namespace = views.find((entry) => entry.ns === candidate)
-          if (namespace !== undefined) break
-        }
+        const namespace = views.find((entry) => entry.ns === SETTINGS_NS)
         if (namespace === undefined) {
-          meta.set({
-            ...meta.getSnapshot(),
-            status: 'unavailable',
-            error: null,
-            namespace: undefined,
-            bindings: [],
-            presets,
-            defaultPresetId: defaultPreset?.id,
-          })
+          meta.set({ ...meta.getSnapshot(), status: 'unavailable', error: null, bindings: [], presets })
           return
         }
         meta.set({
@@ -367,17 +288,15 @@ window.__ModuleLoader__.load({
           error: null,
           writable: described.value.writable !== false,
           revision: namespace.revision,
-          namespace: namespace.ns,
           bindings: namespace.value && Array.isArray(namespace.value.bindings) ? namespace.value.bindings : [],
           presets,
-          defaultPresetId: defaultPreset?.id,
         })
       }
 
       async function writeBindings(nextBindings, attempt) {
         const before = meta.getSnapshot()
         const wrote = await call(() => ctx.remote.settings.update(
-          before.namespace ?? SETTINGS_NS,
+          SETTINGS_NS,
           { bindings: nextBindings },
           typeof before.revision === 'number' ? before.revision : undefined,
         ))
@@ -399,7 +318,7 @@ window.__ModuleLoader__.load({
       async function clearAllBindings(attempt) {
         const before = meta.getSnapshot()
         const cleared = await call(() => ctx.remote.settings.replace(
-          before.namespace ?? SETTINGS_NS,
+          SETTINGS_NS,
           {},
           typeof before.revision === 'number' ? before.revision : undefined,
         ))
@@ -421,27 +340,13 @@ window.__ModuleLoader__.load({
         const disposers = [
           ctx.on('connection/reset', () => { void refreshMeta() }),
           ctx.remote.$on('settings/document-updated', (ns) => {
-            // Answer every candidate name: the section may have resolved under
-            // any of them, and a rename must still refresh the page.
-            if (SETTINGS_NS_CANDIDATES.includes(ns)) void refreshMeta()
-          }),
-          // Reconciliation only ever selects a workspace binding, so a commit
-          // outside that set is the user's own pick. Without this record the
-          // reconciler reads a chosen deployment default as "still unclaimed"
-          // and re-applies the binding over it.
-          ctx.remote.$on('agent-preset/selected', (sessionId, agentPreset) => {
-            const bindingValues = new Set(meta.getSnapshot().bindings.map(entry => entry.agentPreset))
-            if (bindingValues.has(agentPreset)) return
-            const id = String(sessionId)
-            if (userChosen.has(id)) return
-            userChosen.add(id)
-            saveUserChosen(userChosen)
+            if (ns === SETTINGS_NS) void refreshMeta()
           }),
         ]
         return () => { for (const dispose of disposers) dispose() }
       }, 'dsh-workspace-presets: settings refresh wiring')
 
-      ctx.inject(['sessions', 'workspaces'], (scope) => {
+      ctx.inject(['workspaces'], (scope) => {
         function WorkspacePresetsPage() {
           const snapshot = useStore(meta)
           const workspaces = useStore(scope.workspaces.list)
@@ -561,89 +466,13 @@ window.__ModuleLoader__.load({
           )
         }
 
-        function Reconciler() {
-          const snapshot = useStore(meta)
-          const sessions = useStore(scope.sessions.list)
-          const workspaces = useStore(scope.workspaces.list)
-          const [toast, setToast] = useState(null)
-
-          useEffect(() => {
-            if (snapshot.status !== 'ready' || snapshot.presets.length === 0) return
-            const bindingByWorkspace = new Map()
-            for (const binding of snapshot.bindings) {
-              if (binding && typeof binding.workspaceId === 'string' && typeof binding.agentPreset === 'string') {
-                bindingByWorkspace.set(binding.workspaceId, binding.agentPreset)
-              }
-            }
-            if (bindingByWorkspace.size === 0) return
-            const bindingValues = new Set(bindingByWorkspace.values())
-            const archived = new Set(Array.isArray(workspaces?.archivedSessionIds) ? workspaces.archivedSessionIds : [])
-            const byId = sessions && sessions.byId ? sessions.byId : {}
-            for (const workspace of workspaces?.items ?? []) {
-              const binding = bindingByWorkspace.get(workspace.workspaceId)
-              if (binding === undefined) continue
-              for (const sessionId of workspace.sessionIds ?? []) {
-                if (archived.has(sessionId)) continue
-                const session = byId[sessionId]
-                if (session === undefined || session.blank !== true) continue
-                // Subagents join their parent's composition; never re-link them.
-                if (session.origin === 'subagent' || session.parentId !== undefined) continue
-                // An explicit pick outlives the workspace binding; without this
-                // the chosen deployment default below reads as "never chosen".
-                if (userChosen.has(sessionId)) continue
-                const current = presetOf(session)
-                if (current === binding) continue
-                const runsDefault = snapshot.defaultPresetId === undefined
-                  || current === undefined
-                  || current === snapshot.defaultPresetId
-                const runsStaleBinding = current !== undefined && bindingValues.has(current)
-                if (!runsDefault && !runsStaleBinding) continue
-                if (inFlight.has(sessionId)) continue
-                inFlight.add(sessionId)
-                void call(() => ctx.remote.agentPresets.select(sessionId, binding))
-                  .then((selected) => {
-                    if (selected.ok) {
-                      const preset = snapshot.presets.find((entry) => entry.id === selected.value)
-                      setToast(fmt(t('toastApplied'), {
-                        preset: preset ? (preset.name ?? preset.id) : selected.value,
-                        workspace: workspace.title,
-                      }))
-                    }
-                  })
-                  .catch(() => {})
-                  .finally(() => { inFlight.delete(sessionId) })
-              }
-            }
-          }, [snapshot, sessions, workspaces])
-
-          useEffect(() => {
-            if (toast === null) return
-            const dispose = ctx.timer.timeout(() => setToast(null), 4000)
-            return dispose
-          }, [toast])
-
-          if (toast === null) return null
-          return createElement('div', { className: C.toast }, toast)
-        }
-
-        const pageSeat = ctx.slots.inject('settings.section', () => ctx.slots.register({
+        return ctx.slots.inject('settings.section', () => ctx.slots.register({
           name: 'settings.section',
           id: 'workspace-presets',
           order: 25,
           label: () => t('nav'),
           locale: LOCALE_NS,
         }, WorkspacePresetsPage))
-
-        const overlaySeat = ctx.slots.inject('shell.overlay', () => ctx.slots.register({
-          name: 'shell.overlay',
-          id: 'workspace-presets.overlay',
-          locale: LOCALE_NS,
-        }, Reconciler))
-
-        return () => {
-          pageSeat()
-          overlaySeat()
-        }
       })
 
       void refreshMeta()

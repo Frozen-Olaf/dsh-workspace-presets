@@ -1,7 +1,7 @@
 {
   "name": "dsh-workspace-presets",
-  "version": "0.2.3",
-  "description": "Bind an Agent preset to a workspace for every new session on DeepSeek Harness 0.1.7, 0.2 and 0.3 with per-entry settings, with legacy loading on 0.1.5 and older through named settings namespaces.",
+  "version": "1.0.0",
+  "description": "Bind an Agent preset to a workspace: every new session there starts with it, chosen by the Host at creation. For DeepSeek Harness 0.2.2 and 0.3.",
   "type": "module",
   "main": "host.js",
   "exports": {
@@ -14,6 +14,7 @@
     "client.js",
     "cordis.patch.yml",
     "scripts",
+    "docs/DESIGN.md",
     "README.md",
     "README.zh.md",
     "LICENSE"
@@ -42,26 +43,21 @@
       "immediately": true,
       "inject": [
         "@deepseek-ai/dsh-api-remotes",
-        "@deepseek-ai/dsh-api-session-controller",
         "@deepseek-ai/dsh-api-workspace-controller",
         "@deepseek-ai/dsh-client-connection",
         "@deepseek-ai/dsh-client-locale",
-        "@deepseek-ai/dsh-client-ui-layout",
-        "@deepseek-ai/dsh-client-ui-renderer",
-        "@deepseek-ai/dsh-client-ui-session",
         "@deepseek-ai/dsh-client-ui-settings",
-        "@deepseek-ai/dsh-client-ui-slots",
-        "@deepseek-ai/dsh-client-ui-workspace"
+        "@deepseek-ai/dsh-client-ui-slots"
       ]
     }
   },
   "peerDependencies": {
     "@deepseek-ai/cordis": ">=4.0.4 <5",
-    "@deepseek-ai/dsh-api-remotes": "^0.1.7-rc.2 || ^0.2.0-rc.2 || ^0.3.0-alpha.1",
-    "@deepseek-ai/dsh-client-connection": "^0.1.7-rc.2 || ^0.2.0-rc.2 || ^0.3.0-alpha.1",
-    "@deepseek-ai/dsh-client-locale": "^0.1.7-rc.2 || ^0.2.0-rc.2 || ^0.3.0-alpha.1",
-    "@deepseek-ai/dsh-client-ui-settings": "^0.1.7-rc.2 || ^0.2.0-rc.2 || ^0.3.0-alpha.1",
-    "@deepseek-ai/dsh-settings": "^0.1.7-rc.2 || ^0.2.0-rc.2 || ^0.3.0-alpha.1",
+    "@deepseek-ai/dsh-api-remotes": "^0.2.2-rc.5 || ^0.3.0-alpha.1",
+    "@deepseek-ai/dsh-client-connection": "^0.2.2-rc.5 || ^0.3.0-alpha.1",
+    "@deepseek-ai/dsh-client-locale": "^0.2.2-rc.5 || ^0.3.0-alpha.1",
+    "@deepseek-ai/dsh-client-ui-settings": "^0.2.2-rc.5 || ^0.3.0-alpha.1",
+    "@deepseek-ai/dsh-settings": "^0.2.2-rc.5 || ^0.3.0-alpha.1",
     "react": "^18.2.0"
   },
   "dependencies": {

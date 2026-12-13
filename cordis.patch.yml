@@ -1,36 +1,21 @@
 # dsh-workspace-presets bundle patch
 #
-# This file is the `dsh.bundle.patch` layer of the published package: when the
-# plugin is installed through the official CLI —
+# `dsh plugin --profile <name> add dsh-workspace-presets` appends this package
+# to the profile's bundle stack, and the profile boot merges this patch: one
+# `insert` of the plugin row. No profile file edits are needed.
 #
-#   dsh plugin --profile <name> add dsh-workspace-presets
+# THE ROW ID IS LOAD-BEARING. Settings are stored per Loader entry and the
+# section name is the entry id, which the Web half addresses as
+# `workspace-agent-presets`. The Host half reads its bindings from the same row.
 #
-# — the command reconciles `dsh.profile.bundles` against installed packages
-# and, seeing this declaration, appends the package to the bundle stack. The
-# profile boot then merges THIS patch (a single `insert` of the plugin row)
-# exactly like the manual mount line below. No profile file edits needed.
-#
-# THE ROW ID IS LOAD-BEARING — do not "tidy" it to `workspace-presets`.
-#
-# DSH >= 0.1.7 stores settings per Loader ENTRY: the entry id IS the settings
-# section name. The Web half looks the bindings section up by name, so mounting
-# the row as `workspace-agent-presets` is what makes both generations publish
-# the same one — 0.1.5 and older register that namespace explicitly from
-# host.js, 0.1.7 and newer take it from this id. A different id still mounts
-# the plugin, but the settings page then reports the Host half as missing; the
-# Web half also accepts the pre-0.1.7 id `workspace-presets` as a fallback, so
-# an existing manual mount keeps working either way.
-#
-# Manual mount (alternative to the bundle channel) — append to the profile's
+# Manual mount (instead of the bundle channel), appended to the profile's
 # cordis.patch.yml:
 #
 #   - insert:
 #       - id: workspace-agent-presets
 #         name: 'dsh-workspace-presets'
 #
-# Do not combine both channels for the same profile: two rows mount the
-# package twice, the settings section registers twice, and the second
-# registration fails loud at boot.
+# Do not use both channels in one profile: that mounts the package twice.
 - insert:
     - id: workspace-agent-presets
       name: 'dsh-workspace-presets'
