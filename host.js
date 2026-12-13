@@ -1,86 +1,37 @@
 /**
  * dsh-workspace-presets — Host half.
  *
- * The whole Host responsibility is one durable, schema-validated bindings
- * section. It rides DSH's own configuration document, so this plugin owns no
- * files, writes no directories, and leaves nothing behind but an inert
- * (never-read) section after uninstall.
+ * Owns the bindings section and applies it. When DSH publishes a new blank
+ * top-level session whose directory is a bound workspace, `agent/created`
+ * selects the bound preset before `session/create` answers, so the client's
+ * first frame already shows it and every later pick (the new-session chip, a
+ * manual switch) lands after it and wins. See docs/DESIGN.md.
  *
- * `apply` handles two settings generations:
- *
- *   • DSH ≥ 0.1.7 — settings are per-Loader-entry CONFIG. There is no
- *     `settings.register`: a plugin's exported `Config` schema IS its section,
- *     the section NAME is the Loader entry id, and the section lives in the
- *     profile's `cordis.patch.yml` as that entry's `config`.
- *     (@deepseek-ai/dsh-settings lib/types/index.js, `SettingsForms.describe`.)
- *     Where `settings.configure` is available, `apply` hides the generated
- *     settings page because the Web half provides its own.
- *
- *   • DSH ≤ 0.1.5 — settings were NAMESPACES registered by name
- *     (`settings.register(ns, schema, base)`), stored in
- *     `<dshHome>/settings.yaml`. `apply` below still covers that generation
- *     from the same source, and `Config` is simply inert there.
- *
- * `workspace-agent-presets` is the one name both generations publish, which is
- * why the row mounted by `cordis.patch.yml` must carry that exact id: on the
- * current line the Loader entry id IS the settings name, so a settings surface
- * — and the Web half — addresses the section by that id alone.
+ * Settings are per-Loader-entry config: the exported `Config` schema is the
+ * section, and its name is the Loader entry id `workspace-agent-presets`
+ * mounted by `cordis.patch.yml`. The Web half renders that section itself, so
+ * `apply` turns off the generated page.
  */
 import Schema from '@deepseek-ai/schemastery'
 
 export const name = 'workspace-presets'
 
 /**
- * Wire section name, shared with the Web half.
+ * Mark one node as settings-writable.
  *
- * Load-bearing on DSH ≥ 0.1.7, where the Loader entry id IS the section name:
- * the row inserted by `cordis.patch.yml` and this constant have to agree, or
- * the Web half finds no section to read or write.
- */
-export const SETTINGS_NAMESPACE = 'workspace-agent-presets'
-
-/**
- * One entry per bound workspace: the workspace registry id and the agent
- * preset id every new (blank) session of that workspace should boot with.
- *
- * A factory rather than one shared node: deriving a schema (`.default`,
- * `.volatile`) returns a copy, so the two section shapes below must not alias.
- */
-function bindingsField() {
-  return Schema.array(
-    Schema.object({
-      workspaceId: Schema.string(),
-      agentPreset: Schema.string(),
-    }),
-  ).default([])
-}
-
-/**
- * Mark one node as settings-writable on DSH ≥ 0.1.7.
- *
- * This is not decoration, and it is not merely an optimization. Two separate
- * mechanisms on that generation depend on it:
+ * Two mechanisms depend on it:
  *
  *   • The form projection. `SettingsForms.describe` builds each entry's page
- *     from `volatileForm(schema)` — the subtree of fields whose nearest
- *     ancestor carries the `volatile` meta. An entry whose Config declares
- *     none is absent from `settings.describe()` entirely, and its writes are
- *     refused with `Plugin entry "…" has no volatile fields`. Without this
- *     wrapper there is no page to render and no write to accept.
+ *     from the subtree of fields whose nearest ancestor carries the `volatile`
+ *     meta. An entry without one is absent from `settings.describe()`, and its
+ *     writes are refused with `Plugin entry "…" has no volatile fields`.
  *
- *   • The live-commit fast path. `Entry.update` → `_commitVolatile` folds a
- *     change confined to schema-declared volatile paths into the references
- *     the running config already holds instead of re-initializing the plugin.
- *     Those references exist only when the schema wrapped the field in a
- *     cosmokit Volatile, which schemastery started doing in 3.18.4 (through
- *     cosmokit's `Symbol.for("cosmokit.volatile.write")` protocol, so the
- *     wrapper is recognized across module copies). With an older schemastery
- *     the resolved field is a plain value, the fast path finds no reference,
- *     reports success, and **silently keeps the old config** — a settings page
- *     then reads its own write back as unchanged until the next boot.
- *
- * A schemastery that cannot wrap is therefore a hard failure here rather than a
- * quietly broken save.
+ *   • The live commit. A change confined to volatile paths is folded into the
+ *     references the running config already holds instead of re-initializing
+ *     the plugin, which is how `config.bindings.get()` below sees a save
+ *     without a restart. The field is therefore a cosmokit Volatile reference,
+ *     not the array itself. Schemastery wraps fields only from 3.18.4; an older
+ *     one reports the save as committed and keeps the old value.
  *
  * @param schema - schema node to expose to a settings surface.
  * @returns the same node, marked volatile.
@@ -88,35 +39,77 @@ function bindingsField() {
 function markVolatile(schema) {
   if (typeof schema.volatile !== 'function') {
     throw new Error(
-      'dsh-workspace-presets requires @deepseek-ai/schemastery >= 3.18.4: on DSH >= 0.1.7 a settings ' +
-      'section is projected into a page — and a save reaches the running plugin — only when its field is ' +
-      'declared volatile, which older schemastery cannot produce (the page would be missing or the save ' +
-      'accepted and then dropped). ' +
+      'dsh-workspace-presets requires @deepseek-ai/schemastery >= 3.18.4: a settings section is projected into ' +
+      'a page, and a save reaches the running plugin, only when its field is declared volatile. ' +
       'Reinstall the plugin so its own node_modules carries 3.18.4 or newer.',
     )
   }
   return schema.volatile()
 }
 
-/** DSH ≤ 0.1.5 section schema, registered by name in {@link apply}. */
-const BindingsSchema = Schema.object({ bindings: bindingsField() })
+/**
+ * One entry per bound workspace: the workspace registry id and the preset
+ * every new blank session in that workspace starts with.
+ */
+export const Config = Schema.object({
+  bindings: markVolatile(Schema.array(Schema.object({
+    workspaceId: Schema.string(),
+    agentPreset: Schema.string(),
+  })).default([])),
+})
 
 /**
- * DSH ≥ 0.1.7 section schema: the same field, marked volatile because on that
- * generation only volatile fields are projected into the settings form and
- * persisted into the profile patch — an entry whose form would otherwise be
- * empty is not configurable at all.
+ * Whether the session's log records any preset selection. A selection the
+ * user made, even of the deployment default, must survive a later resume.
+ * @param session - live session of a just-published agent.
+ * @returns true when an `agent-preset/selected` event is logged.
  */
-export const Config = Schema.object({ bindings: markVolatile(bindingsField()) })
+async function hasSelection(session) {
+  // `readEvents` replaced the synchronous `ownEvents` in 0.3; 0.2.2 has only the latter.
+  const events = typeof session.readEvents === 'function' ? await session.readEvents() : session.ownEvents()
+  return events.some(event => event.type === 'agent-preset/selected')
+}
 
-export function apply(ctx) {
-  // Inject lazily so the plugin can apply before the settings service appears.
+/**
+ * The preset a just-published agent should switch to, or undefined to leave it.
+ * @param ctx - plugin context.
+ * @param bindings - current bindings section.
+ * @param agent - agent announced by `agent/created`.
+ * @returns the bound preset id, or undefined.
+ */
+async function bindingFor(ctx, bindings, agent) {
+  const presets = ctx.get('agentPresets')
+  const agents = ctx.get('agents')
+  const registry = ctx.get('workspaceRegistry')
+  if (presets === undefined || agents === undefined || registry === undefined || bindings.length === 0) return
+  const { session } = agent
+  if (session.header.origin !== undefined) return
+  const boundary = agents.turnBoundaryOf(session)
+  if (boundary.openTurnStartSeq !== null || boundary.lastTurn !== 0) return
+  const current = presets.presetForSession(session)
+  if (current !== presets.defaultId) return
+  const workspace = await registry.resolveByPath(session.header.cwd)
+  const bound = bindings.find(binding => binding.workspaceId === workspace?.id)?.agentPreset
+  if (bound === undefined || bound === current) return
+  if (await hasSelection(session)) return
+  return bound
+}
+
+export function apply(ctx, config) {
+  const logger = ctx.logger('workspace-presets')
+
   ctx.inject(['settings'], (settingsCtx) => {
-    if (typeof settingsCtx.settings.configure === 'function') {
-      settingsCtx.effect(() => settingsCtx.settings.configure({ auto: false }, ctx.fiber))
-    }
-    if (typeof settingsCtx.settings.register === 'function') {
-      settingsCtx.settings.register(SETTINGS_NAMESPACE, BindingsSchema, { base: { bindings: [] } })
+    settingsCtx.effect(() => settingsCtx.settings.configure({ auto: false }, ctx.fiber))
+  })
+
+  // Serial: DSH awaits this before `session/create` answers. A throw here
+  // would fail the user's session creation, so every failure only skips.
+  ctx.on('agent/created', async ({ agent }) => {
+    try {
+      const bound = await bindingFor(ctx, config.bindings.get(), agent)
+      if (bound !== undefined) await ctx.get('agentPresets').select(agent, bound)
+    } catch (error) {
+      logger.warn('could not apply the workspace preset to %s: %s', agent.id, error)
     }
   })
 }
